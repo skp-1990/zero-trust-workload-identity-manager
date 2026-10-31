@@ -1084,6 +1084,7 @@ func TestGenerateFederationConfig(t *testing.T) {
 		{
 			name: "https_spiffe bundle endpoint",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsSpiffeProfile,
 					RefreshHint: 300,
@@ -1097,6 +1098,7 @@ func TestGenerateFederationConfig(t *testing.T) {
 		{
 			name: "https_web bundle endpoint with ACME",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsWebProfile,
 					RefreshHint: 600,
@@ -1117,6 +1119,7 @@ func TestGenerateFederationConfig(t *testing.T) {
 		{
 			name: "Federation with remote trust domains",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsSpiffeProfile,
 					RefreshHint: 300,
@@ -1275,6 +1278,7 @@ func TestGenerateBundleEndpointConfig(t *testing.T) {
 
 func TestGenerateFederationConfigWithFederatesWith(t *testing.T) {
 	federation := &v1alpha1.FederationConfig{
+		Enabled: "true",
 		BundleEndpoint: v1alpha1.BundleEndpointConfig{
 			Profile:     v1alpha1.HttpsSpiffeProfile,
 			RefreshHint: 300,

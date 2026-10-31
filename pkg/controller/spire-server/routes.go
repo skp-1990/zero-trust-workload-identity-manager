@@ -96,6 +96,11 @@ func (r *SpireServerReconciler) reconcileRoute(ctx context.Context, server *v1al
 		return nil
 	}
 
+	// If federation is disabled, clean up the Route if it exists
+	if !utils.StringToBool(server.Spec.Federation.Enabled) {
+		return r.cleanupFederationRoute(ctx, statusMgr)
+	}
+
 	if utils.StringToBool(server.Spec.Federation.ManagedRoute) {
 		// Create Route for federation endpoint
 		route := generateFederationRoute(server, ztwim)
@@ -170,5 +175,40 @@ func (r *SpireServerReconciler) reconcileRoute(ctx context.Context, server *v1al
 			metav1.ConditionFalse)
 	}
 
+	return nil
+}
+
+// cleanupFederationRoute deletes the federation Route when federation is disabled
+func (r *SpireServerReconciler) cleanupFederationRoute(ctx context.Context, statusMgr *status.Manager) error {
+	var existingRoute routev1.Route
+	err := r.ctrlClient.Get(ctx, types.NamespacedName{
+		Name:      "spire-server-federation",
+		Namespace: utils.OperatorNamespace,
+	}, &existingRoute)
+	if err != nil {
+		if kerrors.IsNotFound(err) {
+			// Route already gone
+			statusMgr.AddCondition(RouteAvailable, "FederationDisabled",
+				"Federation is disabled, route does not exist",
+				metav1.ConditionFalse)
+			return nil
+		}
+		r.log.Error(err, "failed to get federation route for cleanup")
+		return err
+	}
+
+	// Route exists — delete it
+	if err := r.ctrlClient.Delete(ctx, &existingRoute); err != nil {
+		r.log.Error(err, "failed to delete federation route")
+		statusMgr.AddCondition(RouteAvailable, "FederationRouteCleanupFailed",
+			err.Error(),
+			metav1.ConditionFalse)
+		return err
+	}
+
+	r.log.Info("Deleted federation route because federation is disabled")
+	statusMgr.AddCondition(RouteAvailable, "FederationDisabled",
+		"Federation route removed because federation is disabled",
+		metav1.ConditionFalse)
 	return nil
 }

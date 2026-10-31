@@ -750,6 +750,7 @@ func TestValidateConfiguration_WithFederation(t *testing.T) {
 		Spec: v1alpha1.SpireServerSpec{
 			JwtIssuer: "https://example.com",
 			Federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsSpiffeProfile,
 					RefreshHint: 300,
@@ -1235,6 +1236,7 @@ func TestValidateConfiguration_AllScenarios(t *testing.T) {
 				Spec: v1alpha1.SpireServerSpec{
 					JwtIssuer: "https://example.com",
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							Profile:     v1alpha1.HttpsSpiffeProfile,
 							RefreshHint: 300,
@@ -1312,6 +1314,7 @@ func TestValidateConfiguration_AllScenarios(t *testing.T) {
 				Spec: v1alpha1.SpireServerSpec{
 					JwtIssuer: "https://example.com",
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							Profile:     v1alpha1.HttpsSpiffeProfile,
 							RefreshHint: 300,

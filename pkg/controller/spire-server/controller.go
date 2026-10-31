@@ -48,15 +48,16 @@ const (
 	RBACAvailable                    = "RBACAvailable"
 	ValidatingWebhookAvailable       = "ValidatingWebhookAvailable"
 	RouteAvailable                   = "RouteAvailable"
+	FederationEnabled                = "FederationEnabled"
 )
 
 // SpireServerReconciler reconciles a SpireServer object
 type SpireServerReconciler struct {
-	ctrlClient    customClient.CustomCtrlClient
-	ctx           context.Context
-	eventRecorder record.EventRecorder
-	log           logr.Logger
-	scheme        *runtime.Scheme
+	ctrlClient     customClient.CustomCtrlClient
+	ctx            context.Context
+	eventRecorder  record.EventRecorder
+	log            logr.Logger
+	scheme         *runtime.Scheme
 	tlsProfileSpec *configv1.TLSProfileSpec
 }
 
@@ -67,11 +68,11 @@ func New(mgr ctrl.Manager, tlsProfileSpec *configv1.TLSProfileSpec) (*SpireServe
 		return nil, err
 	}
 	return &SpireServerReconciler{
-		ctrlClient:    c,
-		ctx:           context.Background(),
-		eventRecorder: mgr.GetEventRecorderFor(utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName),
-		log:           ctrl.Log.WithName(utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName),
-		scheme:        mgr.GetScheme(),
+		ctrlClient:     c,
+		ctx:            context.Background(),
+		eventRecorder:  mgr.GetEventRecorderFor(utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName),
+		log:            ctrl.Log.WithName(utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName),
+		scheme:         mgr.GetScheme(),
 		tlsProfileSpec: tlsProfileSpec,
 	}, nil
 }
@@ -274,6 +275,17 @@ func (r *SpireServerReconciler) validateConfiguration(ctx context.Context, serve
 				fmt.Sprintf("Federation configuration validation failed: %v", err),
 				metav1.ConditionFalse)
 			return err
+		}
+
+		// Set FederationEnabled condition based on the enabled field
+		if utils.StringToBool(server.Spec.Federation.Enabled) {
+			statusMgr.AddCondition(FederationEnabled, v1alpha1.ReasonReady,
+				"Federation endpoint is active",
+				metav1.ConditionTrue)
+		} else {
+			statusMgr.AddCondition(FederationEnabled, "Disabled",
+				"Federation is disabled by spec.federation.enabled=false",
+				metav1.ConditionFalse)
 		}
 	}
 

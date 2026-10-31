@@ -257,8 +257,8 @@ func GenerateSpireServerStatefulSet(config *v1alpha1.SpireServerSpec,
 	// Add proxy configuration if enabled
 	utils.AddProxyConfigToPod(&sts.Spec.Template.Spec)
 
-	// Add federation configuration if present
-	if config.Federation != nil {
+	// Add federation configuration if present and enabled
+	if config.Federation != nil && utils.StringToBool(config.Federation.Enabled) {
 		addFederationConfigurationToStatefulSet(sts, config.Federation)
 	}
 

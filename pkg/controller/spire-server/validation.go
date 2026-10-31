@@ -219,6 +219,11 @@ func validateFederationConfig(federation *v1alpha1.FederationConfig, trustDomain
 		return nil
 	}
 
+	// Block disable if federatesWith peers still configured
+	if !utils.StringToBool(federation.Enabled) && len(federation.FederatesWith) > 0 {
+		return fmt.Errorf("cannot disable federation while federatesWith has %d peer(s) configured; remove all peers first", len(federation.FederatesWith))
+	}
+
 	// Validate bundle endpoint configuration
 	if err := validateBundleEndpoint(&federation.BundleEndpoint); err != nil {
 		return fmt.Errorf("invalid bundle endpoint configuration: %w", err)

@@ -218,8 +218,8 @@ func getSpireServerService(config *v1alpha1.SpireServerSpec) *corev1.Service {
 		"app.kubernetes.io/instance": utils.StandardInstance,
 	}
 
-	// Conditionally add federation support based on configuration
-	if config.Federation != nil {
+	// Conditionally add federation support based on configuration (only when enabled)
+	if config.Federation != nil && utils.StringToBool(config.Federation.Enabled) {
 		// Add service CA annotation for internal communication (Route to Pod)
 		if svc.Annotations == nil {
 			svc.Annotations = make(map[string]string)

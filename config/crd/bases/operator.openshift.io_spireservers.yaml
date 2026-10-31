@@ -1182,6 +1182,17 @@ spec:
                         true'
                     - message: profile is immutable and cannot be changed once set
                       rule: '!has(oldSelf.profile) || oldSelf.profile == self.profile'
+                  enabled:
+                    default: "true"
+                    description: |-
+                      enabled controls whether the federation endpoint is active.
+                      Set to "false" to disable the federation endpoint without removing the configuration.
+                      When disabled, the federation Route, Service port, and server config block are removed,
+                      but the CA, PVC, and all local SPIRE operations continue unchanged.
+                    enum:
+                    - "true"
+                    - "false"
+                    type: string
                   federatesWith:
                     description: federatesWith lists trust domains this cluster federates
                       with
@@ -1239,6 +1250,7 @@ spec:
                     type: string
                 required:
                 - bundleEndpoint
+                - enabled
                 type: object
               jwtIssuer:
                 description: |-
@@ -1637,6 +1649,8 @@ spec:
         x-kubernetes-validations:
         - message: Federation configuration cannot be removed once set.
           rule: oldSelf == null || !has(oldSelf.spec.federation) || has(self.spec.federation)
+        - message: federation.enabled is required when federation is configured
+          rule: '!has(self.spec.federation) || has(self.spec.federation.enabled)'
         - message: SpireServer is a singleton, .metadata.name must be 'cluster'
           rule: self.metadata.name == 'cluster'
         - message: spec.persistence.size is immutable

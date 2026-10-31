@@ -10,6 +10,7 @@ import (
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster
 // +kubebuilder:validation:XValidation:rule="oldSelf == null || !has(oldSelf.spec.federation) || has(self.spec.federation)",message="Federation configuration cannot be removed once set."
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.federation) || has(self.spec.federation.enabled)",message="federation.enabled is required when federation is configured"
 // +kubebuilder:validation:XValidation:rule="self.metadata.name == 'cluster'",message="SpireServer is a singleton, .metadata.name must be 'cluster'"
 // +kubebuilder:validation:XValidation:rule="oldSelf.spec.persistence.size == self.spec.persistence.size",message="spec.persistence.size is immutable"
 // +kubebuilder:validation:XValidation:rule="oldSelf.spec.persistence.accessMode == self.spec.persistence.accessMode",message="spec.persistence.accessMode is immutable"
@@ -118,6 +119,15 @@ type SpireServerSpec struct {
 
 // FederationConfig defines federation bundle endpoint and federated trust domains
 type FederationConfig struct {
+	// enabled controls whether the federation endpoint is active.
+	// Set to "false" to disable the federation endpoint without removing the configuration.
+	// When disabled, the federation Route, Service port, and server config block are removed,
+	// but the CA, PVC, and all local SPIRE operations continue unchanged.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Enum:="true";"false"
+	// +kubebuilder:default:="true"
+	Enabled string `json:"enabled"`
+
 	// bundleEndpoint configures this cluster's federation bundle endpoint
 	// +kubebuilder:validation:Required
 	BundleEndpoint BundleEndpointConfig `json:"bundleEndpoint"`

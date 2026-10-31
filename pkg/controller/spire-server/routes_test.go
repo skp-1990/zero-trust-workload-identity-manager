@@ -33,6 +33,7 @@ func TestGenerateFederationRoute(t *testing.T) {
 			server: &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							Profile: v1alpha1.HttpsSpiffeProfile,
 						},
@@ -48,6 +49,7 @@ func TestGenerateFederationRoute(t *testing.T) {
 			server: &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							Profile: v1alpha1.HttpsWebProfile,
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
@@ -70,6 +72,7 @@ func TestGenerateFederationRoute(t *testing.T) {
 			server: &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							Profile: v1alpha1.HttpsWebProfile,
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
@@ -88,6 +91,7 @@ func TestGenerateFederationRoute(t *testing.T) {
 			server: &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							Profile: v1alpha1.HttpsWebProfile,
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
@@ -272,6 +276,7 @@ func TestGenerateFederationRouteWithDifferentTrustDomains(t *testing.T) {
 			server := &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							Profile: v1alpha1.HttpsSpiffeProfile,
 						},
@@ -306,6 +311,7 @@ func TestGenerateFederationRouteLabels(t *testing.T) {
 	server := &v1alpha1.SpireServer{
 		Spec: v1alpha1.SpireServerSpec{
 			Federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile: v1alpha1.HttpsSpiffeProfile,
 				},
@@ -369,6 +375,7 @@ func createRouteTestServer() *v1alpha1.SpireServer {
 		},
 		Spec: v1alpha1.SpireServerSpec{
 			Federation: &v1alpha1.FederationConfig{
+				Enabled:      "true",
 				ManagedRoute: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile: v1alpha1.HttpsSpiffeProfile,
@@ -419,6 +426,7 @@ func TestReconcileRoute(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: "cluster", UID: "test-uid"},
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled:      "true",
 						ManagedRoute: "false",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							Profile: v1alpha1.HttpsSpiffeProfile,

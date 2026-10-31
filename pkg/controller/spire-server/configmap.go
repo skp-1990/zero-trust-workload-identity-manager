@@ -359,8 +359,8 @@ func generateServerConfMap(config *v1alpha1.SpireServerSpec, ztwim *v1alpha1.Zer
 		},
 	}
 
-	// Add federation configuration if present (inside server section)
-	if config.Federation != nil {
+	// Add federation configuration if present and enabled (inside server section)
+	if config.Federation != nil && utils.StringToBool(config.Federation.Enabled) {
 		serverSection := configMap["server"].(map[string]interface{})
 		serverSection["federation"] = generateFederationConfig(config.Federation)
 	}

@@ -39,6 +39,7 @@ func TestGetSpireServerService(t *testing.T) {
 			name: "with federation enabled",
 			config: &v1alpha1.SpireServerSpec{
 				Federation: &v1alpha1.FederationConfig{
+					Enabled: "true",
 					BundleEndpoint: v1alpha1.BundleEndpointConfig{
 						Profile: v1alpha1.HttpsSpiffeProfile,
 					},

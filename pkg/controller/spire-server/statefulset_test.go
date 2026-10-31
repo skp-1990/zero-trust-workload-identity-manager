@@ -639,6 +639,7 @@ func TestAddFederationConfigurationToStatefulSet(t *testing.T) {
 		{
 			name: "Federation with ServingCert using service CA certificate",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile: v1alpha1.HttpsWebProfile,
 					HttpsWeb: &v1alpha1.HttpsWebConfig{
@@ -653,6 +654,7 @@ func TestAddFederationConfigurationToStatefulSet(t *testing.T) {
 		{
 			name: "Federation with ACME (no volume needed)",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile: v1alpha1.HttpsWebProfile,
 					HttpsWeb: &v1alpha1.HttpsWebConfig{
@@ -671,6 +673,7 @@ func TestAddFederationConfigurationToStatefulSet(t *testing.T) {
 		{
 			name: "Federation with https_spiffe (no volume needed)",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile: v1alpha1.HttpsSpiffeProfile,
 				},
@@ -776,6 +779,7 @@ func TestGenerateSpireServerStatefulSetWithFederation(t *testing.T) {
 		{
 			name: "With https_spiffe federation",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile: v1alpha1.HttpsSpiffeProfile,
 				},
@@ -788,6 +792,7 @@ func TestGenerateSpireServerStatefulSetWithFederation(t *testing.T) {
 		{
 			name: "With https_web federation and ServingCert",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile: v1alpha1.HttpsWebProfile,
 					HttpsWeb: &v1alpha1.HttpsWebConfig{

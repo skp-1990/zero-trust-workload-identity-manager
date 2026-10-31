@@ -255,6 +255,7 @@ func TestValidateFederationConfig(t *testing.T) {
 		{
 			name: "Valid https_spiffe federation",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsSpiffeProfile,
 					RefreshHint: 300,
@@ -274,6 +275,7 @@ func TestValidateFederationConfig(t *testing.T) {
 		{
 			name: "Valid https_web federation with ACME",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsWebProfile,
 					RefreshHint: 300,
@@ -300,6 +302,7 @@ func TestValidateFederationConfig(t *testing.T) {
 		{
 			name: "Valid https_web federation with ServingCert",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsWebProfile,
 					RefreshHint: 300,
@@ -316,6 +319,7 @@ func TestValidateFederationConfig(t *testing.T) {
 		{
 			name: "Self-federation error",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsSpiffeProfile,
 					RefreshHint: 300,
@@ -336,6 +340,7 @@ func TestValidateFederationConfig(t *testing.T) {
 		{
 			name: "Duplicate trust domains",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsSpiffeProfile,
 					RefreshHint: 300,
@@ -362,6 +367,7 @@ func TestValidateFederationConfig(t *testing.T) {
 		{
 			name: "Too many federatesWith entries",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile: v1alpha1.HttpsSpiffeProfile,
 				},
@@ -374,6 +380,7 @@ func TestValidateFederationConfig(t *testing.T) {
 		{
 			name: "Invalid refresh hint - too low",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsSpiffeProfile,
 					RefreshHint: 30,
@@ -386,6 +393,7 @@ func TestValidateFederationConfig(t *testing.T) {
 		{
 			name: "Invalid refresh hint - too high",
 			federation: &v1alpha1.FederationConfig{
+				Enabled: "true",
 				BundleEndpoint: v1alpha1.BundleEndpointConfig{
 					Profile:     v1alpha1.HttpsSpiffeProfile,
 					RefreshHint: 4000,

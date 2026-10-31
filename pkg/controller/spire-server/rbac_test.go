@@ -1605,6 +1605,7 @@ func TestGetExternalSecretRefFromServer(t *testing.T) {
 			server: &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
 								ServingCert: &v1alpha1.ServingCertConfig{
@@ -1631,6 +1632,7 @@ func TestGetExternalSecretRefFromServer(t *testing.T) {
 			server: &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							HttpsWeb: nil,
 						},
@@ -1644,6 +1646,7 @@ func TestGetExternalSecretRefFromServer(t *testing.T) {
 			server: &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
 								ServingCert: nil,
@@ -1659,6 +1662,7 @@ func TestGetExternalSecretRefFromServer(t *testing.T) {
 			server: &v1alpha1.SpireServer{
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
 								ServingCert: &v1alpha1.ServingCertConfig{
@@ -2187,6 +2191,7 @@ func TestReconcileExternalCertRBAC(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: "test-server", UID: "test-uid"},
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
 								ServingCert: &v1alpha1.ServingCertConfig{
@@ -2299,6 +2304,7 @@ func TestReconcileExternalCertRBAC(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: "test-server", UID: "test-uid"},
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
 								ServingCert: &v1alpha1.ServingCertConfig{
@@ -2324,6 +2330,7 @@ func TestReconcileExternalCertRBAC(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: "test-server", UID: "test-uid"},
 				Spec: v1alpha1.SpireServerSpec{
 					Federation: &v1alpha1.FederationConfig{
+						Enabled: "true",
 						BundleEndpoint: v1alpha1.BundleEndpointConfig{
 							HttpsWeb: &v1alpha1.HttpsWebConfig{
 								ServingCert: &v1alpha1.ServingCertConfig{
