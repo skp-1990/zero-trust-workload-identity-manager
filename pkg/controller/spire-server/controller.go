@@ -187,7 +187,7 @@ func (r *SpireServerReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.reconcileRoute(ctx, &server, statusMgr, &ztwim, createOnlyMode); err != nil {
 		return ctrl.Result{}, err
 	}
-
+	r.eventRecorder.Event(&server, corev1.EventTypeNormal, "ReconcileSucceeded", "All SpireServer components reconciled successfully")
 	return ctrl.Result{}, nil
 }
 
@@ -264,6 +264,8 @@ func (r *SpireServerReconciler) validateConfiguration(ctx context.Context, serve
 		statusMgr.AddCondition(ConfigurationValid, "InvalidJWTIssuerURL",
 			fmt.Sprintf("JWT issuer URL validation failed: %v", err),
 			metav1.ConditionFalse)
+		r.eventRecorder.Event(server, corev1.EventTypeWarning, "ConfigurationInvalid",
+    		fmt.Sprintf("JWT issuer URL validation failed: %v", err))
 		return err
 	}
 

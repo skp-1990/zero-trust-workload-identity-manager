@@ -47,6 +47,7 @@ func (r *SpireServerReconciler) reconcileServiceAccount(ctx context.Context, ser
 		// Resource doesn't exist, create it
 		if err := r.ctrlClient.Create(ctx, desired); err != nil {
 			if conflictErr := utils.HandleCreateConflict(err, desired, r.log, statusMgr, ServiceAccountAvailable); conflictErr != nil {
+				r.eventRecorder.Event(server, corev1.EventTypeWarning, "ResourceConflict", conflictErr.Error())
 				return conflictErr
 			}
 			r.log.Error(err, "failed to create service account")

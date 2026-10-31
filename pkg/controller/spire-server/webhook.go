@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/openshift/zero-trust-workload-identity-manager/api/v1alpha1"
 	"github.com/openshift/zero-trust-workload-identity-manager/pkg/controller/status"
@@ -47,6 +48,7 @@ func (r *SpireServerReconciler) reconcileWebhook(ctx context.Context, server *v1
 		// Resource doesn't exist, create it
 		if err := r.ctrlClient.Create(ctx, desired); err != nil {
 			if conflictErr := utils.HandleCreateConflict(err, desired, r.log, statusMgr, ValidatingWebhookAvailable); conflictErr != nil {
+				r.eventRecorder.Event(server, corev1.EventTypeWarning, "ResourceConflict", conflictErr.Error())
 				return conflictErr
 			}
 			r.log.Error(err, "failed to create validating webhook")

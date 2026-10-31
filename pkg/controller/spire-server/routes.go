@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/openshift/zero-trust-workload-identity-manager/api/v1alpha1"
 	"github.com/openshift/zero-trust-workload-identity-manager/pkg/controller/status"
@@ -109,6 +110,7 @@ func (r *SpireServerReconciler) reconcileRoute(ctx context.Context, server *v1al
 			if kerrors.IsNotFound(err) {
 				if err = r.ctrlClient.Create(ctx, route); err != nil {
 					if conflictErr := utils.HandleCreateConflict(err, route, r.log, statusMgr, RouteAvailable); conflictErr != nil {
+						r.eventRecorder.Event(server, corev1.EventTypeWarning, "ResourceConflict", conflictErr.Error())
 						return conflictErr
 					}
 					r.log.Error(err, "Failed to create federation route")
