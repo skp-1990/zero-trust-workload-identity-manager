@@ -1257,8 +1257,8 @@ func TestReconcile_ErrorPropagation(t *testing.T) {
 	}
 }
 
-// TestReconcile_SuccessfulPath_NoRequeue tests that successful reconciliation returns no requeue
-func TestReconcile_SuccessfulPath_NoRequeue(t *testing.T) {
+// TestReconcile_UnreadyWorkloadRequeues verifies timed observation of incomplete workload status.
+func TestReconcile_UnreadyWorkloadRequeues(t *testing.T) {
 	fakeClient := &fakes.FakeCustomCtrlClient{}
 	scheme := runtime.NewScheme()
 	_ = v1alpha1.AddToScheme(scheme)
@@ -1308,12 +1308,12 @@ func TestReconcile_SuccessfulPath_NoRequeue(t *testing.T) {
 	if err != nil {
 		t.Logf("Reconcile returned error (expected for incomplete mock): %v", err)
 	}
-	// Even on partial success, these should be false
+	// The incomplete workload status needs a timed health observation.
 	if result.Requeue {
 		t.Error("Expected Requeue=false on reconcile path")
 	}
-	if result.RequeueAfter != 0 {
-		t.Errorf("Expected RequeueAfter=0 on reconcile path, got %v", result.RequeueAfter)
+	if result.RequeueAfter != status.HealthCheckInterval {
+		t.Errorf("Expected a timed health requeue on reconcile path, got %v", result.RequeueAfter)
 	}
 }
 

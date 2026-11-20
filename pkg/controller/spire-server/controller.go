@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -52,11 +53,12 @@ const (
 
 // SpireServerReconciler reconciles a SpireServer object
 type SpireServerReconciler struct {
-	ctrlClient    customClient.CustomCtrlClient
-	ctx           context.Context
-	eventRecorder record.EventRecorder
-	log           logr.Logger
-	scheme        *runtime.Scheme
+	ctrlClient     customClient.CustomCtrlClient
+	ctx            context.Context
+	eventRecorder  record.EventRecorder
+	events         status.EventTracker
+	log            logr.Logger
+	scheme         *runtime.Scheme
 	tlsProfileSpec *configv1.TLSProfileSpec
 }
 
@@ -67,16 +69,16 @@ func New(mgr ctrl.Manager, tlsProfileSpec *configv1.TLSProfileSpec) (*SpireServe
 		return nil, err
 	}
 	return &SpireServerReconciler{
-		ctrlClient:    c,
-		ctx:           context.Background(),
-		eventRecorder: mgr.GetEventRecorderFor(utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName),
-		log:           ctrl.Log.WithName(utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName),
-		scheme:        mgr.GetScheme(),
+		ctrlClient:     c,
+		ctx:            context.Background(),
+		eventRecorder:  mgr.GetEventRecorderFor(utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName),
+		log:            ctrl.Log.WithName(utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName),
+		scheme:         mgr.GetScheme(),
 		tlsProfileSpec: tlsProfileSpec,
 	}, nil
 }
 
-func (r *SpireServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *SpireServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ctrl.Result, reconcileErr error) {
 	r.log.Info(fmt.Sprintf("reconciling %s", utils.ZeroTrustWorkloadIdentityManagerSpireServerControllerName))
 	var server v1alpha1.SpireServer
 	if err := r.ctrlClient.Get(ctx, req.NamespacedName, &server); err != nil {
@@ -88,11 +90,19 @@ func (r *SpireServerReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	statusMgr := status.NewManager(r.ctrlClient)
+	statusMgr.WithEvents(r.eventRecorder, &r.events)
 	defer func() {
+		statusMgr.ReconcileError(reconcileErr)
+		if reconcileErr == nil && statusMgr.NeedsHealthRequeue() && result.RequeueAfter == 0 {
+			result.RequeueAfter = status.HealthCheckInterval
+		}
 		if err := statusMgr.ApplyStatus(ctx, &server, func() *v1alpha1.ConditionalStatus {
 			return &server.Status.ConditionalStatus
 		}); err != nil {
 			r.log.Error(err, "failed to update status")
+			if reconcileErr == nil {
+				result.RequeueAfter = status.HealthCheckInterval
+			}
 		}
 	}()
 
@@ -100,7 +110,7 @@ func (r *SpireServerReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.ctrlClient.Get(ctx, types.NamespacedName{Name: "cluster"}, &ztwim); err != nil {
 		if kerrors.IsNotFound(err) {
 			r.log.Error(err, "failed to get ZeroTrustWorkloadIdentityManager")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "ParentUnavailable",
 				"Failed to retrieve ZeroTrustWorkloadIdentityManager from cluster",
 				metav1.ConditionFalse)
 			return ctrl.Result{}, nil
@@ -112,7 +122,7 @@ func (r *SpireServerReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if utils.NeedsOwnerReferenceUpdate(&server, &ztwim) {
 		if err := controllerutil.SetControllerReference(&ztwim, &server, r.scheme); err != nil {
 			r.log.Error(err, "failed to set controller reference on SpireServer")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "OwnershipUpdateFailed",
 				fmt.Sprintf("Failed to set owner reference on SpireServer: %v", err),
 				metav1.ConditionFalse)
 			return ctrl.Result{}, err
@@ -121,7 +131,7 @@ func (r *SpireServerReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		// Persist the owner reference to the cluster
 		if err := r.ctrlClient.Update(ctx, &server); err != nil {
 			r.log.Error(err, "failed to update SpireServer with owner reference")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "OwnershipUpdateFailed",
 				fmt.Sprintf("Failed to update SpireServer with owner reference: %v", err),
 				metav1.ConditionFalse)
 			return ctrl.Result{}, err
@@ -187,7 +197,8 @@ func (r *SpireServerReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.reconcileRoute(ctx, &server, statusMgr, &ztwim, createOnlyMode); err != nil {
 		return ctrl.Result{}, err
 	}
-	r.eventRecorder.Event(&server, corev1.EventTypeNormal, "ReconcileSucceeded", "All SpireServer components reconciled successfully")
+
+	statusMgr.CompleteDriftCheck()
 	return ctrl.Result{}, nil
 }
 
@@ -264,8 +275,6 @@ func (r *SpireServerReconciler) validateConfiguration(ctx context.Context, serve
 		statusMgr.AddCondition(ConfigurationValid, "InvalidJWTIssuerURL",
 			fmt.Sprintf("JWT issuer URL validation failed: %v", err),
 			metav1.ConditionFalse)
-		r.eventRecorder.Event(server, corev1.EventTypeWarning, "ConfigurationInvalid",
-    		fmt.Sprintf("JWT issuer URL validation failed: %v", err))
 		return err
 	}
 
@@ -354,14 +363,9 @@ func (r *SpireServerReconciler) handleTTLValidation(ctx context.Context, server 
 			r.log.Info("TTL configuration warning", "warning", warning)
 		}
 
-		// Record events for each warning
-		for _, warning := range ttlValidationResult.Warnings {
-			r.eventRecorder.Event(server, corev1.EventTypeWarning, "TTLConfigurationWarning", warning)
-		}
-
 		// Set status condition with warning
 		statusMgr.AddCondition(TTLConfigurationValid, "TTLValidationWarning",
-			ttlValidationResult.StatusMessage,
+			ttlValidationResult.StatusMessage+": "+strings.Join(ttlValidationResult.Warnings, "; "),
 			metav1.ConditionTrue)
 	} else {
 		// No warnings - set success status

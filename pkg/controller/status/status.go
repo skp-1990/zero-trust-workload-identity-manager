@@ -3,10 +3,14 @@ package status
 import (
 	"context"
 	"fmt"
+	"sort"
+
+	"k8s.io/client-go/tools/record"
 
 	"github.com/openshift/zero-trust-workload-identity-manager/pkg/controller/utils"
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -25,8 +29,14 @@ type Condition struct {
 
 // Manager handles status updates for operand resources
 type Manager struct {
-	customClient customClient.CustomCtrlClient
-	conditions   map[string]Condition
+	customClient          customClient.CustomCtrlClient
+	conditions            map[string]Condition
+	recorder              record.EventRecorder
+	events                *EventTracker
+	workload              *workloadObservation
+	suppressFailureEvents bool
+	failureCause          string
+	failureIdentity       string
 }
 
 // NewManager creates a new status manager
@@ -66,7 +76,7 @@ func (m *Manager) SetReadyCondition() {
 
 	for condType, cond := range m.conditions {
 		// Skip conditions that don't indicate operational health
-		if condType == v1alpha1.Ready || condType == v1alpha1.Degraded || condType == utils.CreateOnlyModeStatusType {
+		if condType == v1alpha1.Ready || condType == v1alpha1.Degraded || condType == utils.CreateOnlyModeStatusType || condType == createOnlyDriftCondition || intentionallyDisabledFeature(cond) {
 			continue
 		}
 		if cond.Status == metav1.ConditionFalse {
@@ -81,6 +91,8 @@ func (m *Manager) SetReadyCondition() {
 		}
 	}
 
+	sort.Strings(failureMessages)
+	sort.Strings(progressingMessages)
 	if hasFailure {
 		// Actual failure - use Failed reason
 		message := "One or more components are not ready"
@@ -101,9 +113,10 @@ func (m *Manager) SetReadyCondition() {
 }
 
 // ApplyStatus applies all collected conditions to the given resource status
-func (m *Manager) ApplyStatus(ctx context.Context, obj client.Object, getStatus func() *v1alpha1.ConditionalStatus) error {
+func (m *Manager) ApplyStatus(ctx context.Context, obj client.Object, getStatus func() *v1alpha1.ConditionalStatus) (statusErr error) {
 	status := getStatus()
 	originalStatus := status.DeepCopy()
+	defer func() { m.reportEvents(obj, originalStatus.Conditions, statusErr) }()
 
 	if status.Conditions == nil {
 		status.Conditions = []metav1.Condition{}
@@ -121,6 +134,7 @@ func (m *Manager) ApplyStatus(ctx context.Context, obj client.Object, getStatus 
 	for _, cond := range m.conditions {
 		newCondition := metav1.Condition{
 			Type:               cond.Type,
+			ObservedGeneration: obj.GetGeneration(),
 			Status:             cond.Status,
 			Reason:             cond.Reason,
 			Message:            cond.Message,
@@ -144,6 +158,13 @@ func (m *Manager) CheckStatefulSetHealth(ctx context.Context, name, namespace, c
 	var sts appsv1.StatefulSet
 	err := m.customClient.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, &sts)
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			pending := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+			message := "Waiting for StatefulSet to be observed in the cache"
+			m.observeWorkload(pending, false, message)
+			m.AddCondition(conditionType, "StatefulSetNotReady", message, metav1.ConditionFalse)
+			return
+		}
 		m.AddCondition(conditionType, "StatefulSetNotFound",
 			fmt.Sprintf("Failed to get StatefulSet %s/%s: %v", namespace, name, err),
 			metav1.ConditionFalse)
@@ -151,6 +172,7 @@ func (m *Manager) CheckStatefulSetHealth(ctx context.Context, name, namespace, c
 	}
 
 	// Check if StatefulSet is healthy
+	m.observeWorkload(&sts, IsStatefulSetHealthy(&sts), GetStatefulSetStatusMessage(&sts))
 	if !IsStatefulSetHealthy(&sts) {
 		message := GetStatefulSetStatusMessage(&sts)
 		m.AddCondition(conditionType, "StatefulSetNotReady", message, metav1.ConditionFalse)
@@ -168,6 +190,13 @@ func (m *Manager) CheckDaemonSetHealth(ctx context.Context, name, namespace, con
 	var ds appsv1.DaemonSet
 	err := m.customClient.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, &ds)
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			pending := &appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+			message := "Waiting for DaemonSet to be observed in the cache"
+			m.observeWorkload(pending, false, message)
+			m.AddCondition(conditionType, "DaemonSetNotReady", message, metav1.ConditionFalse)
+			return
+		}
 		m.AddCondition(conditionType, "DaemonSetNotFound",
 			fmt.Sprintf("Failed to get DaemonSet %s/%s: %v", namespace, name, err),
 			metav1.ConditionFalse)
@@ -175,6 +204,7 @@ func (m *Manager) CheckDaemonSetHealth(ctx context.Context, name, namespace, con
 	}
 
 	// Check if DaemonSet is healthy
+	m.observeWorkload(&ds, IsDaemonSetHealthy(&ds), GetDaemonSetStatusMessage(&ds))
 	if !IsDaemonSetHealthy(&ds) {
 		message := GetDaemonSetStatusMessage(&ds)
 		m.AddCondition(conditionType, "DaemonSetNotReady", message, metav1.ConditionFalse)
@@ -192,6 +222,13 @@ func (m *Manager) CheckDeploymentHealth(ctx context.Context, name, namespace, co
 	var deploy appsv1.Deployment
 	err := m.customClient.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, &deploy)
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			pending := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+			message := "Waiting for Deployment to be observed in the cache"
+			m.observeWorkload(pending, false, message)
+			m.AddCondition(conditionType, "DeploymentNotReady", message, metav1.ConditionFalse)
+			return
+		}
 		m.AddCondition(conditionType, "DeploymentNotFound",
 			fmt.Sprintf("Failed to get Deployment %s/%s: %v", namespace, name, err),
 			metav1.ConditionFalse)
@@ -199,6 +236,7 @@ func (m *Manager) CheckDeploymentHealth(ctx context.Context, name, namespace, co
 	}
 
 	// Check if Deployment is healthy
+	m.observeWorkload(&deploy, IsDeploymentHealthy(&deploy), GetDeploymentStatusMessage(&deploy))
 	if !IsDeploymentHealthy(&deploy) {
 		message := GetDeploymentStatusMessage(&deploy)
 		m.AddCondition(conditionType, "DeploymentNotReady", message, metav1.ConditionFalse)

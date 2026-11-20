@@ -48,6 +48,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) reconcileDeployment(ctx context.C
 	} else if err == nil {
 		if needsUpdate(existingSpireOidcDeployment, *deployment) {
 			if createOnlyMode {
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping Deployment update due to create-only mode")
 			} else {
 				deployment.ResourceVersion = existingSpireOidcDeployment.ResourceVersion

@@ -33,7 +33,10 @@ func HandleCreateConflict(err error, obj client.Object, log logr.Logger, recorde
 	if !kerrors.IsAlreadyExists(err) {
 		return nil
 	}
-	conflictErr := ResourceConflictError(obj.GetNamespace(), obj.GetName())
+	if identityRecorder, ok := recorder.(interface{ RecordResourceIdentity(client.Object) }); ok {
+		identityRecorder.RecordResourceIdentity(obj)
+	}
+	conflictErr := fmt.Errorf("%T %s/%s already exists; creation could not proceed (ownership is not confirmed by the filtered cache)", obj, obj.GetNamespace(), obj.GetName())
 	log.Error(conflictErr, "resource conflict detected")
 	recorder.AddCondition(conditionType, "ResourceConflict",
 		conflictErr.Error(), metav1.ConditionFalse)

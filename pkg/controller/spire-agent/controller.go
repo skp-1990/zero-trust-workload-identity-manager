@@ -48,11 +48,12 @@ const spireAgentDaemonSetSpireAgentConfigHashAnnotationKey = "ztwim.openshift.io
 
 // SpireAgentReconciler reconciles a SpireAgent object
 type SpireAgentReconciler struct {
-	ctrlClient    customClient.CustomCtrlClient
-	ctx           context.Context
-	eventRecorder record.EventRecorder
-	log           logr.Logger
-	scheme        *runtime.Scheme
+	ctrlClient     customClient.CustomCtrlClient
+	ctx            context.Context
+	eventRecorder  record.EventRecorder
+	events         status.EventTracker
+	log            logr.Logger
+	scheme         *runtime.Scheme
 	tlsProfileSpec *configv1.TLSProfileSpec
 }
 
@@ -63,16 +64,16 @@ func New(mgr ctrl.Manager, tlsProfileSpec *configv1.TLSProfileSpec) (*SpireAgent
 		return nil, err
 	}
 	return &SpireAgentReconciler{
-		ctrlClient:    c,
-		ctx:           context.Background(),
-		eventRecorder: mgr.GetEventRecorderFor(utils.ZeroTrustWorkloadIdentityManagerSpireAgentControllerName),
-		log:           ctrl.Log.WithName(utils.ZeroTrustWorkloadIdentityManagerSpireAgentControllerName),
-		scheme:        mgr.GetScheme(),
+		ctrlClient:     c,
+		ctx:            context.Background(),
+		eventRecorder:  mgr.GetEventRecorderFor(utils.ZeroTrustWorkloadIdentityManagerSpireAgentControllerName),
+		log:            ctrl.Log.WithName(utils.ZeroTrustWorkloadIdentityManagerSpireAgentControllerName),
+		scheme:         mgr.GetScheme(),
 		tlsProfileSpec: tlsProfileSpec,
 	}, nil
 }
 
-func (r *SpireAgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *SpireAgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ctrl.Result, reconcileErr error) {
 	r.log.Info(fmt.Sprintf("reconciling %s", utils.ZeroTrustWorkloadIdentityManagerSpireAgentControllerName))
 	var agent v1alpha1.SpireAgent
 	if err := r.ctrlClient.Get(ctx, req.NamespacedName, &agent); err != nil {
@@ -84,11 +85,19 @@ func (r *SpireAgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	statusMgr := status.NewManager(r.ctrlClient)
+	statusMgr.WithEvents(r.eventRecorder, &r.events)
 	defer func() {
+		statusMgr.ReconcileError(reconcileErr)
+		if reconcileErr == nil && statusMgr.NeedsHealthRequeue() && result.RequeueAfter == 0 {
+			result.RequeueAfter = status.HealthCheckInterval
+		}
 		if err := statusMgr.ApplyStatus(ctx, &agent, func() *v1alpha1.ConditionalStatus {
 			return &agent.Status.ConditionalStatus
 		}); err != nil {
 			r.log.Error(err, "failed to update status")
+			if reconcileErr == nil {
+				result.RequeueAfter = status.HealthCheckInterval
+			}
 		}
 	}()
 
@@ -96,7 +105,7 @@ func (r *SpireAgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if err := r.ctrlClient.Get(ctx, types.NamespacedName{Name: "cluster"}, &ztwim); err != nil {
 		if kerrors.IsNotFound(err) {
 			r.log.Error(err, "failed to get ZeroTrustWorkloadIdentityManager")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "ParentUnavailable",
 				"Failed to retrieve ZeroTrustWorkloadIdentityManager from cluster",
 				metav1.ConditionFalse)
 			return ctrl.Result{}, nil
@@ -108,7 +117,7 @@ func (r *SpireAgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if utils.NeedsOwnerReferenceUpdate(&agent, &ztwim) {
 		if err := controllerutil.SetControllerReference(&ztwim, &agent, r.scheme); err != nil {
 			r.log.Error(err, "failed to set controller reference on SpireAgent")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "OwnershipUpdateFailed",
 				fmt.Sprintf("Failed to set owner reference on SpireAgent: %v", err),
 				metav1.ConditionFalse)
 			return ctrl.Result{}, err
@@ -117,7 +126,7 @@ func (r *SpireAgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		// Persist the owner reference to the cluster
 		if err := r.ctrlClient.Update(ctx, &agent); err != nil {
 			r.log.Error(err, "failed to update SpireAgent with owner reference")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "OwnershipUpdateFailed",
 				fmt.Sprintf("failed to update SpireAgent with owner reference: %v", err),
 				metav1.ConditionFalse)
 			return ctrl.Result{}, err
@@ -161,6 +170,7 @@ func (r *SpireAgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, err
 	}
 
+	statusMgr.CompleteDriftCheck()
 	return ctrl.Result{}, nil
 }
 

@@ -50,11 +50,12 @@ const (
 
 // SpireOidcDiscoveryProviderReconciler reconciles a SpireOidcDiscoveryProvider object
 type SpireOidcDiscoveryProviderReconciler struct {
-	ctrlClient    customClient.CustomCtrlClient
-	ctx           context.Context
-	eventRecorder record.EventRecorder
-	log           logr.Logger
-	scheme        *runtime.Scheme
+	ctrlClient     customClient.CustomCtrlClient
+	ctx            context.Context
+	eventRecorder  record.EventRecorder
+	events         status.EventTracker
+	log            logr.Logger
+	scheme         *runtime.Scheme
 	tlsProfileSpec *configv1.TLSProfileSpec
 }
 
@@ -65,16 +66,16 @@ func New(mgr ctrl.Manager, tlsProfileSpec *configv1.TLSProfileSpec) (*SpireOidcD
 		return nil, err
 	}
 	return &SpireOidcDiscoveryProviderReconciler{
-		ctrlClient:    c,
-		ctx:           context.Background(),
-		eventRecorder: mgr.GetEventRecorderFor(utils.ZeroTrustWorkloadIdentityManagerSpireOIDCDiscoveryProviderControllerName),
-		log:           ctrl.Log.WithName(utils.ZeroTrustWorkloadIdentityManagerSpireOIDCDiscoveryProviderControllerName),
-		scheme:        mgr.GetScheme(),
+		ctrlClient:     c,
+		ctx:            context.Background(),
+		eventRecorder:  mgr.GetEventRecorderFor(utils.ZeroTrustWorkloadIdentityManagerSpireOIDCDiscoveryProviderControllerName),
+		log:            ctrl.Log.WithName(utils.ZeroTrustWorkloadIdentityManagerSpireOIDCDiscoveryProviderControllerName),
+		scheme:         mgr.GetScheme(),
 		tlsProfileSpec: tlsProfileSpec,
 	}, nil
 }
 
-func (r *SpireOidcDiscoveryProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *SpireOidcDiscoveryProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ctrl.Result, reconcileErr error) {
 	r.log.Info(fmt.Sprintf("reconciling %s", utils.ZeroTrustWorkloadIdentityManagerSpireOIDCDiscoveryProviderControllerName))
 
 	var oidcDiscoveryProviderConfig v1alpha1.SpireOIDCDiscoveryProvider
@@ -87,11 +88,19 @@ func (r *SpireOidcDiscoveryProviderReconciler) Reconcile(ctx context.Context, re
 	}
 
 	statusMgr := status.NewManager(r.ctrlClient)
+	statusMgr.WithEvents(r.eventRecorder, &r.events)
 	defer func() {
+		statusMgr.ReconcileError(reconcileErr)
+		if reconcileErr == nil && statusMgr.NeedsHealthRequeue() && result.RequeueAfter == 0 {
+			result.RequeueAfter = status.HealthCheckInterval
+		}
 		if err := statusMgr.ApplyStatus(ctx, &oidcDiscoveryProviderConfig, func() *v1alpha1.ConditionalStatus {
 			return &oidcDiscoveryProviderConfig.Status.ConditionalStatus
 		}); err != nil {
 			r.log.Error(err, "failed to update status")
+			if reconcileErr == nil {
+				result.RequeueAfter = status.HealthCheckInterval
+			}
 		}
 	}()
 
@@ -99,7 +108,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) Reconcile(ctx context.Context, re
 	if err := r.ctrlClient.Get(ctx, types.NamespacedName{Name: "cluster"}, &ztwim); err != nil {
 		if kerrors.IsNotFound(err) {
 			r.log.Error(err, "failed to get ZeroTrustWorkloadIdentityManager")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "ParentUnavailable",
 				"Failed to retrieve ZeroTrustWorkloadIdentityManager from cluster",
 				metav1.ConditionFalse)
 			return ctrl.Result{}, nil
@@ -111,7 +120,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) Reconcile(ctx context.Context, re
 	if utils.NeedsOwnerReferenceUpdate(&oidcDiscoveryProviderConfig, &ztwim) {
 		if err := controllerutil.SetControllerReference(&ztwim, &oidcDiscoveryProviderConfig, r.scheme); err != nil {
 			r.log.Error(err, "failed to set controller reference on SpireOidcDiscoveryProvider")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "OwnershipUpdateFailed",
 				fmt.Sprintf("Failed to set owner reference on SpireOidcDiscoveryProvider: %v", err),
 				metav1.ConditionFalse)
 			return ctrl.Result{}, err
@@ -120,7 +129,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) Reconcile(ctx context.Context, re
 		// Persist the owner reference to the cluster
 		if err := r.ctrlClient.Update(ctx, &oidcDiscoveryProviderConfig); err != nil {
 			r.log.Error(err, "failed to update SpireOIDCDiscoveryProvider with owner reference")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "OwnershipUpdateFailed",
 				fmt.Sprintf("Failed to update SpireOIDCDiscoveryProvider with owner reference: %v", err),
 				metav1.ConditionFalse)
 			return ctrl.Result{}, err
@@ -171,6 +180,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) Reconcile(ctx context.Context, re
 		return ctrl.Result{}, err
 	}
 
+	statusMgr.CompleteDriftCheck()
 	return ctrl.Result{}, nil
 }
 

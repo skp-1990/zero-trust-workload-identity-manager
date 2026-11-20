@@ -67,6 +67,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) reconcileRoute(ctx context.Contex
 			route.ResourceVersion = existingRoute.ResourceVersion
 
 			if createOnlyMode {
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping Route update due to create-only mode", "Namespace", route.Namespace, "Name", route.Name)
 			} else {
 				err = r.ctrlClient.Update(ctx, route)

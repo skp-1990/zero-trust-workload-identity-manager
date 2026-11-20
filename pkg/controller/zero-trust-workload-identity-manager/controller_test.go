@@ -626,7 +626,7 @@ func TestFindOperatorCondition(t *testing.T) {
 			operatorConditionName: "test-operator",
 			getError:              kerrors.NewNotFound(schema.GroupResource{}, "test"),
 			expectNil:             true,
-			expectErr:             true,
+			expectErr:             false,
 		},
 		{
 			name:                  "Get error",
@@ -691,8 +691,8 @@ func TestFindOperatorCondition_EmptyName(t *testing.T) {
 	if result != nil {
 		t.Error("Expected nil result when operatorConditionName is empty")
 	}
-	if err == nil {
-		t.Error("Expected error when operatorConditionName is empty")
+	if err != nil {
+		t.Errorf("Expected no error outside OLM, got %v", err)
 	}
 }
 
@@ -701,14 +701,14 @@ func TestUpdateOperatorCondition_NoOperatorCondition(t *testing.T) {
 	fakeClient := &fakes.FakeCustomCtrlClient{}
 	reconciler := newTestReconciler(fakeClient)
 
-	// Mock findOperatorCondition to return not found error
+	// No OLM OperatorCondition is available.
 	fakeClient.GetReturns(kerrors.NewNotFound(schema.GroupResource{}, "test"))
 
 	err := reconciler.updateOperatorCondition(context.Background(), false, []v1alpha1.OperandStatus{})
 
-	// Should return error when OperatorCondition not found
-	if err == nil {
-		t.Error("Expected error when OperatorCondition is not found")
+	// Missing OperatorCondition is an expected skip outside OLM.
+	if err != nil {
+		t.Errorf("Expected no error outside OLM, got %v", err)
 	}
 }
 
@@ -3549,7 +3549,7 @@ func TestFindOperatorCondition_NameVariations(t *testing.T) {
 			operatorConditionName: "test-operator",
 			getError:              kerrors.NewNotFound(schema.GroupResource{}, "test"),
 			expectNil:             true,
-			expectErr:             true,
+			expectErr:             false,
 		},
 		{
 			// operatorConditionName != "" but Get returns other error
@@ -3592,14 +3592,17 @@ func TestUpdateOperatorCondition_OperatorConditionNil(t *testing.T) {
 	fakeClient := &fakes.FakeCustomCtrlClient{}
 	reconciler := newTestReconciler(fakeClient)
 
-	// Return NotFound which will make findOperatorCondition return error
+	// Missing OperatorCondition must skip status persistence.
 	fakeClient.GetReturns(kerrors.NewNotFound(schema.GroupResource{}, "test"))
 
 	err := reconciler.updateOperatorCondition(context.Background(), false, []v1alpha1.OperandStatus{})
 
-	// Should return error when findOperatorCondition fails
-	if err == nil {
-		t.Error("Expected error when OperatorCondition not found, got nil")
+	// Skipping OLM does not report an update.
+	if fakeClient.StatusUpdateWithRetryCallCount() != 0 {
+		t.Fatal("Unexpected status update outside OLM")
+	}
+	if err != nil {
+		t.Errorf("Expected no error outside OLM, got %v", err)
 	}
 }
 

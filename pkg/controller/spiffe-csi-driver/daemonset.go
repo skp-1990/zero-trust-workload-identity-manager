@@ -52,6 +52,7 @@ func (r *SpiffeCsiReconciler) reconcileDaemonSet(ctx context.Context, driver *v1
 			return nil
 		}
 		if createOnlyMode {
+			statusMgr.RecordDrift()
 			r.log.Info("Skipping DaemonSet update due to create-only mode")
 		} else {
 			spiffeCsiDaemonset.ResourceVersion = existingSpiffeCsiDaemonSet.ResourceVersion

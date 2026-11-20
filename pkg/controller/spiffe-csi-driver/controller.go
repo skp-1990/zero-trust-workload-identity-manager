@@ -45,6 +45,7 @@ type SpiffeCsiReconciler struct {
 	ctrlClient    customClient.CustomCtrlClient
 	ctx           context.Context
 	eventRecorder record.EventRecorder
+	events        status.EventTracker
 	log           logr.Logger
 	scheme        *runtime.Scheme
 }
@@ -64,7 +65,7 @@ func New(mgr ctrl.Manager) (*SpiffeCsiReconciler, error) {
 	}, nil
 }
 
-func (r *SpiffeCsiReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *SpiffeCsiReconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ctrl.Result, reconcileErr error) {
 	r.log.Info(fmt.Sprintf("reconciling %s", utils.ZeroTrustWorkloadIdentityManagerSpiffeCsiDriverControllerName))
 	var spiffeCSIDriver v1alpha1.SpiffeCSIDriver
 	if err := r.ctrlClient.Get(ctx, req.NamespacedName, &spiffeCSIDriver); err != nil {
@@ -76,11 +77,19 @@ func (r *SpiffeCsiReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 
 	statusMgr := status.NewManager(r.ctrlClient)
+	statusMgr.WithEvents(r.eventRecorder, &r.events)
 	defer func() {
+		statusMgr.ReconcileError(reconcileErr)
+		if reconcileErr == nil && statusMgr.NeedsHealthRequeue() && result.RequeueAfter == 0 {
+			result.RequeueAfter = status.HealthCheckInterval
+		}
 		if err := statusMgr.ApplyStatus(ctx, &spiffeCSIDriver, func() *v1alpha1.ConditionalStatus {
 			return &spiffeCSIDriver.Status.ConditionalStatus
 		}); err != nil {
 			r.log.Error(err, "failed to update status")
+			if reconcileErr == nil {
+				result.RequeueAfter = status.HealthCheckInterval
+			}
 		}
 	}()
 
@@ -88,7 +97,7 @@ func (r *SpiffeCsiReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if err := r.ctrlClient.Get(ctx, types.NamespacedName{Name: "cluster"}, &ztwim); err != nil {
 		if kerrors.IsNotFound(err) {
 			r.log.Error(err, "failed to get ZeroTrustWorkloadIdentityManager")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "ParentUnavailable",
 				"Failed to retrieve ZeroTrustWorkloadIdentityManager from cluster",
 				metav1.ConditionFalse)
 			return ctrl.Result{}, nil
@@ -100,7 +109,7 @@ func (r *SpiffeCsiReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if utils.NeedsOwnerReferenceUpdate(&spiffeCSIDriver, &ztwim) {
 		if err := controllerutil.SetControllerReference(&ztwim, &spiffeCSIDriver, r.scheme); err != nil {
 			r.log.Error(err, "failed to set controller reference on SpiffeCSIDriver")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "OwnershipUpdateFailed",
 				fmt.Sprintf("Failed to set owner reference on SpiffeCSIDriver: %v", err),
 				metav1.ConditionFalse)
 			return ctrl.Result{}, err
@@ -109,7 +118,7 @@ func (r *SpiffeCsiReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		// Persist the owner reference to the cluster
 		if err := r.ctrlClient.Update(ctx, &spiffeCSIDriver); err != nil {
 			r.log.Error(err, "failed to update SpiffeCSIDriver with owner reference")
-			statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonFailed,
+			statusMgr.AddCondition(v1alpha1.Ready, "OwnershipUpdateFailed",
 				fmt.Sprintf("Failed to update SpiffeCSIDriver with owner reference: %v", err),
 				metav1.ConditionFalse)
 			return ctrl.Result{}, err
@@ -143,6 +152,7 @@ func (r *SpiffeCsiReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, err
 	}
 
+	statusMgr.CompleteDriftCheck()
 	return ctrl.Result{}, nil
 }
 

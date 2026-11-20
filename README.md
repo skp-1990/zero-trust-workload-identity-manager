@@ -16,6 +16,52 @@ This project introduces an operator that integrates SPIFFE and SPIRE with opensh
 
 The zero-trust-workload-identity-manager simplifies onboarding applications with zero-trust identities using Kubernetes CRDs and manages their security lifecycle through custom controllers.
 
+## Events and conditions
+
+Each operand records Kubernetes Events on its own `cluster` CR. The
+ZeroTrustWorkloadIdentityManager CR receives aggregate health and OLM Events.
+Conditions remain the source of current status; Events provide best-effort,
+short-lived notifications of failures and lifecycle transitions.
+
+```sh
+oc describe spireserver cluster
+oc describe spireagent cluster
+oc describe spiffecsidriver cluster
+oc describe spireoidcdiscoveryprovider cluster
+oc describe zerotrustworkloadidentitymanager cluster
+```
+
+Configuration failures report specific reasons such as
+`InvalidProxyConfiguration`, `InvalidFederationConfiguration`, `InvalidResources`,
+`InvalidTolerations`, and `TTLConfigurationInvalid`. TTL recommendations use
+`TTLConfigurationWarning`. Resource operations use `ReconciliationFailed` or the
+more specific `ResourceConflict`; parent and ownership errors use
+`ParentUnavailable` and `OwnershipUpdateFailed`.
+
+Readiness is observed from the managed StatefulSet, DaemonSet, or Deployment.
+A first healthy observation emits `ComponentReady`; observed recovery after a
+fault emits `ComponentRecovered`. Unhealthy workloads are checked every 30
+seconds. A workload remaining unhealthy at the same revision for five minutes
+emits `OperandUnavailable`, with `RolloutStalled` after ten minutes. A new
+workload UID or generation restarts the rollout grace period.
+
+Create-only mode emits `CreateOnlyDriftDetected` when an update would have been
+needed, once per drift episode. Detected drift is preserved across validation or API
+failures and cleared only after resource comparisons complete. Aggregate failures emit `ComponentDegraded`.
+`UpgradeableBlocked` and `UpgradeableRestored` are Normal Events emitted after
+successful OLM status transitions. An absent OperatorCondition skips this step;
+failed OLM synchronization emits `OperatorConditionUpdateFailed`.
+
+Disabled optional Routes produce no failure Event and do not block readiness.
+Changed TTL warning details produce another Event; unchanged warnings remain
+suppressed, including after an operator restart.
+
+Unchanged retries are suppressed. `StatusUpdateFailed` requires three consecutive
+failed status writes and is limited to once every five minutes. Episode tracking
+and rollout timers are held in memory and reset when the operator restarts.
+Event messages omit raw API error responses; consult Conditions and controller
+logs for additional details.
+
 ## Getting Started
 
 ### Prerequisites

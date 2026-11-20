@@ -50,6 +50,7 @@ func (r *SpireAgentReconciler) reconcileDaemonSet(ctx context.Context, agent *v1
 			return nil
 		}
 		if createOnlyMode {
+			statusMgr.RecordDrift()
 			r.log.Info("Skipping DaemonSet update due to create-only mode")
 		} else {
 			spireAgentDaemonset.ResourceVersion = existingSpireAgentDaemonSet.ResourceVersion

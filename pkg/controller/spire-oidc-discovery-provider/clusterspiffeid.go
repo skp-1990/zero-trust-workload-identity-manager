@@ -58,6 +58,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) reconcileClusterSpiffeIDs(ctx con
 		if utils.ResourceNeedsUpdate(existingOIDC, desiredOIDC) {
 			if createOnlyMode {
 				// Skip update in create-only mode
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping OIDC ClusterSPIFFEID update due to create-only mode", "name", desiredOIDC.Name)
 			} else {
 				// Update the resource
@@ -117,6 +118,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) reconcileClusterSpiffeIDs(ctx con
 		if utils.ResourceNeedsUpdate(existingDefault, desiredDefault) {
 			if createOnlyMode {
 				// Skip update in create-only mode
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping Default ClusterSPIFFEID update due to create-only mode", "name", desiredDefault.Name)
 			} else {
 				// Update the resource

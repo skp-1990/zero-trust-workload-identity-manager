@@ -46,7 +46,7 @@ func (r *SpireServerReconciler) reconcileStatefulSet(ctx context.Context, server
 	if err != nil && kerrors.IsNotFound(err) {
 		if err = r.ctrlClient.Create(ctx, sts); err != nil {
 			if conflictErr := utils.HandleCreateConflict(err, sts, r.log, statusMgr, StatefulSetAvailable); conflictErr != nil {
-				r.eventRecorder.Event(server, corev1.EventTypeWarning, "ResourceConflict", conflictErr.Error())
+
 				return conflictErr
 			}
 			statusMgr.AddCondition(StatefulSetAvailable, "SpireServerStatefulSetCreationFailed",
@@ -58,6 +58,7 @@ func (r *SpireServerReconciler) reconcileStatefulSet(ctx context.Context, server
 	} else if err == nil {
 		if needsUpdate(existingSTS, *sts) {
 			if createOnlyMode {
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping StatefulSet update due to create-only mode")
 			} else {
 				sts.ResourceVersion = existingSTS.ResourceVersion

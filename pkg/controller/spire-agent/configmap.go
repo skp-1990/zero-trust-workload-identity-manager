@@ -58,6 +58,7 @@ func (r *SpireAgentReconciler) reconcileConfigMap(ctx context.Context, agent *v1
 		if existingSpireAgentCM.Data[utils.SpireAgentConfigKey] != spireAgentConfigMap.Data[utils.SpireAgentConfigKey] ||
 			!equality.Semantic.DeepEqual(existingSpireAgentCM.Labels, spireAgentConfigMap.Labels) {
 			if createOnlyMode {
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping ConfigMap update due to create-only mode")
 			} else {
 				spireAgentConfigMap.ResourceVersion = existingSpireAgentCM.ResourceVersion

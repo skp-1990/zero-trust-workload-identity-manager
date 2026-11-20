@@ -85,7 +85,7 @@ func (r *SpireServerReconciler) reconcileSpireServerConfigMap(ctx context.Contex
 	if err != nil && kerrors.IsNotFound(err) {
 		if err = r.ctrlClient.Create(ctx, spireServerConfigMap); err != nil {
 			if conflictErr := utils.HandleCreateConflict(err, spireServerConfigMap, r.log, statusMgr, ServerConfigMapAvailable); conflictErr != nil {
-				r.eventRecorder.Event(server, corev1.EventTypeWarning, "ResourceConflict", conflictErr.Error())
+
 				return "", conflictErr
 			}
 			statusMgr.AddCondition(ServerConfigMapAvailable, "SpireServerConfigMapGenerationFailed",
@@ -98,6 +98,7 @@ func (r *SpireServerReconciler) reconcileSpireServerConfigMap(ctx context.Contex
 		if existingSpireServerCM.Data[utils.SpireServerConfigKey] != spireServerConfigMap.Data[utils.SpireServerConfigKey] ||
 			!equality.Semantic.DeepEqual(existingSpireServerCM.Labels, spireServerConfigMap.Labels) {
 			if createOnlyMode {
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping ConfigMap update due to create-only mode")
 			} else {
 				spireServerConfigMap.ResourceVersion = existingSpireServerCM.ResourceVersion
@@ -156,7 +157,7 @@ func (r *SpireServerReconciler) reconcileSpireControllerManagerConfigMap(ctx con
 	if err != nil && kerrors.IsNotFound(err) {
 		if err = r.ctrlClient.Create(ctx, spireControllerManagerConfigMap); err != nil {
 			if conflictErr := utils.HandleCreateConflict(err, spireControllerManagerConfigMap, r.log, statusMgr, ControllerManagerConfigAvailable); conflictErr != nil {
-				r.eventRecorder.Event(server, corev1.EventTypeWarning, "ResourceConflict", conflictErr.Error())
+
 				return "", conflictErr
 			}
 			r.log.Error(err, "failed to create spire controller manager config map")
@@ -170,6 +171,7 @@ func (r *SpireServerReconciler) reconcileSpireControllerManagerConfigMap(ctx con
 		if existingSpireControllerManagerCM.Data[utils.SpireControllerManagerConfigKey] != spireControllerManagerConfigMap.Data[utils.SpireControllerManagerConfigKey] ||
 			!equality.Semantic.DeepEqual(existingSpireControllerManagerCM.Labels, spireControllerManagerConfigMap.Labels) {
 			if createOnlyMode {
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping spire controller manager ConfigMap update due to create-only mode")
 			} else {
 				spireControllerManagerConfigMap.ResourceVersion = existingSpireControllerManagerCM.ResourceVersion

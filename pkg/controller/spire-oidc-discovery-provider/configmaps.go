@@ -58,6 +58,7 @@ func (r *SpireOidcDiscoveryProviderReconciler) reconcileConfigMap(ctx context.Co
 		if utils.GenerateMapHash(existingOidcCm.Data) != utils.GenerateMapHash(cm.Data) ||
 			!equality.Semantic.DeepEqual(existingOidcCm.Labels, cm.Labels) {
 			if createOnlyMode {
+				statusMgr.RecordDrift()
 				r.log.Info("Skipping ConfigMap update due to create-only mode", "Namespace", cm.Namespace, "Name", cm.Name)
 			} else {
 				cm.ResourceVersion = existingOidcCm.ResourceVersion

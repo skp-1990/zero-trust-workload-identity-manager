@@ -120,6 +120,7 @@ type ZeroTrustWorkloadIdentityManagerReconciler struct {
 	ctrlClient            customClient.CustomCtrlClient
 	ctx                   context.Context
 	eventRecorder         record.EventRecorder
+	events                status.EventTracker
 	log                   logr.Logger
 	scheme                *runtime.Scheme
 	operatorConditionName string
@@ -237,7 +238,7 @@ func setCreateOnlyModeCondition(statusMgr *status.Manager, existingConditions []
 
 // Reconcile ensures the ZeroTrustWorkloadIdentityManager 'cluster' instance exists
 // and aggregates status from all managed operand CRs
-func (r *ZeroTrustWorkloadIdentityManagerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *ZeroTrustWorkloadIdentityManagerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (result ctrl.Result, reconcileErr error) {
 	r.log.Info(fmt.Sprintf("reconciling %s", utils.ZeroTrustWorkloadIdentityManagerControllerName))
 	var config v1alpha1.ZeroTrustWorkloadIdentityManager
 	err := r.ctrlClient.Get(ctx, req.NamespacedName, &config)
@@ -254,21 +255,29 @@ func (r *ZeroTrustWorkloadIdentityManagerReconciler) Reconcile(ctx context.Conte
 	}
 
 	statusMgr := status.NewManager(r.ctrlClient)
+	statusMgr.WithEvents(r.eventRecorder, &r.events)
 
 	defer func() {
+		statusMgr.ReconcileError(reconcileErr)
+		if reconcileErr == nil && statusMgr.NeedsHealthRequeue() && result.RequeueAfter == 0 {
+			result.RequeueAfter = status.HealthCheckInterval
+		}
 		if err := statusMgr.ApplyStatus(ctx, &config, func() *v1alpha1.ConditionalStatus {
 			return &config.Status.ConditionalStatus
 		}); err != nil {
 			r.log.Error(err, "failed to update status")
+			if reconcileErr == nil {
+				result.RequeueAfter = status.HealthCheckInterval
+			}
 		}
 	}()
 
 	// Aggregate status from all operand CRs
-	result := r.aggregateOperandStatus(ctx)
-	config.Status.Operands = result.operandStatuses
+	aggregate := r.aggregateOperandStatus(ctx)
+	config.Status.Operands = aggregate.operandStatuses
 
 	// Set operands availability condition and manually control Ready condition
-	if result.allReady {
+	if aggregate.allReady {
 		// All operands ready
 		statusMgr.AddCondition(OperandsAvailable, v1alpha1.ReasonReady,
 			"All operand CRs are ready",
@@ -277,10 +286,10 @@ func (r *ZeroTrustWorkloadIdentityManagerReconciler) Reconcile(ctx context.Conte
 		statusMgr.AddCondition(v1alpha1.Ready, v1alpha1.ReasonReady,
 			"All components are ready",
 			metav1.ConditionTrue)
-	} else if result.notCreatedCount > 0 && result.failedCount == 0 {
+	} else if aggregate.notCreatedCount > 0 && aggregate.failedCount == 0 {
 		// Operands not created or still reconciling - use Progressing for both conditions
 		var pendingOperands []string
-		for _, operand := range result.operandStatuses {
+		for _, operand := range aggregate.operandStatuses {
 			// Use structured state classification instead of exact string matching
 			readyCondition := apimeta.FindStatusCondition(operand.Conditions, v1alpha1.Ready)
 			classification := classifyOperandState(operand, readyCondition)
@@ -305,7 +314,7 @@ func (r *ZeroTrustWorkloadIdentityManagerReconciler) Reconcile(ctx context.Conte
 	} else {
 		// Some operands are actually unhealthy - use Failed
 		var unhealthyOperands []string
-		for _, operand := range result.operandStatuses {
+		for _, operand := range aggregate.operandStatuses {
 			// Use structured state classification instead of exact string matching
 			readyCondition := apimeta.FindStatusCondition(operand.Conditions, v1alpha1.Ready)
 			classification := classifyOperandState(operand, readyCondition)
@@ -330,13 +339,16 @@ func (r *ZeroTrustWorkloadIdentityManagerReconciler) Reconcile(ctx context.Conte
 
 	// Check create-only mode from environment variable for logging and OLM update
 	createOnlyModeEnabled := utils.IsInCreateOnlyMode()
-	r.log.Info("Aggregated operand status", "allReady", result.allReady, "notCreated", result.notCreatedCount, "failed", result.failedCount, "createOnlyModeEnabled", createOnlyModeEnabled, "anyOperandExists", result.anyOperandExists)
+	r.log.Info("Aggregated operand status", "allReady", aggregate.allReady, "notCreated", aggregate.notCreatedCount, "failed", aggregate.failedCount, "createOnlyModeEnabled", createOnlyModeEnabled, "anyOperandExists", aggregate.anyOperandExists)
 
 	// Update OperatorCondition for OLM integration (best effort - don't fail reconciliation if it fails)
 	// Upgradeable condition is only set on OperatorCondition, not on ZTWIM CR
-	if err := r.updateOperatorCondition(ctx, createOnlyModeEnabled, result.operandStatuses); err != nil {
+	if err := r.updateOperatorCondition(ctx, createOnlyModeEnabled, aggregate.operandStatuses, &config); err != nil {
 		r.log.Error(err, "failed to update OperatorCondition, continuing (operator may be running outside OLM)")
+		statusMgr.AddCondition("OperatorConditionSynchronized", "OperatorConditionUpdateFailed", "Failed to synchronize OLM upgradeability", metav1.ConditionFalse)
+		return ctrl.Result{RequeueAfter: status.HealthCheckInterval}, nil
 	}
+	statusMgr.AddCondition("OperatorConditionSynchronized", "SynchronizationSucceeded", "OLM synchronization completed or was not required", metav1.ConditionTrue)
 
 	return ctrl.Result{}, nil
 }
@@ -573,7 +585,7 @@ var operandStatusChangedPredicate = predicate.Funcs{
 
 // updateOperatorCondition syncs the Upgradeable condition to the OperatorCondition resource for OLM
 // The Upgradeable condition is only set on OperatorCondition, not on the ZTWIM CR
-func (r *ZeroTrustWorkloadIdentityManagerReconciler) updateOperatorCondition(ctx context.Context, anyCreateOnlyModeEnabled bool, operandStatuses []v1alpha1.OperandStatus) error {
+func (r *ZeroTrustWorkloadIdentityManagerReconciler) updateOperatorCondition(ctx context.Context, anyCreateOnlyModeEnabled bool, operandStatuses []v1alpha1.OperandStatus, targets ...*v1alpha1.ZeroTrustWorkloadIdentityManager) error {
 	// Find the OperatorCondition resource created by OLM
 	operatorCondition, err := r.findOperatorCondition(ctx)
 	if err != nil {
@@ -625,6 +637,11 @@ func (r *ZeroTrustWorkloadIdentityManagerReconciler) updateOperatorCondition(ctx
 		ObservedGeneration: operatorCondition.Generation,
 	}
 
+	previous := apimeta.FindStatusCondition(operatorCondition.Status.Conditions, v1alpha1.Upgradeable)
+	changed := previous == nil || previous.Status != condition.Status || previous.Reason != condition.Reason || previous.Message != condition.Message
+	if !changed {
+		return nil
+	}
 	apimeta.SetStatusCondition(&operatorCondition.Status.Conditions, condition)
 
 	// Update the OperatorCondition status using the status subresource
@@ -632,6 +649,13 @@ func (r *ZeroTrustWorkloadIdentityManagerReconciler) updateOperatorCondition(ctx
 		return fmt.Errorf("failed to update OperatorCondition status: %w", err)
 	}
 
+	if len(targets) > 0 && targets[0] != nil && r.eventRecorder != nil && (previous != nil || upgradeableStatus == metav1.ConditionFalse) {
+		reason := "UpgradeableRestored"
+		if upgradeableStatus == metav1.ConditionFalse {
+			reason = "UpgradeableBlocked"
+		}
+		r.eventRecorder.Event(targets[0], "Normal", reason, upgradeableMessage)
+	}
 	r.log.Info("Successfully updated OperatorCondition", "name", operatorCondition.Name, "upgradeable", upgradeableStatus)
 	return nil
 }
@@ -659,7 +683,7 @@ func (r *ZeroTrustWorkloadIdentityManagerReconciler) findOperatorCondition(ctx c
 
 	// OperatorCondition not found (likely running outside OLM)
 	r.log.V(1).Error(errors.New("OperatorCondition not found"), "operator may be running outside OLM")
-	return nil, errors.New("OperatorCondition not found")
+	return nil, nil
 }
 
 func (r *ZeroTrustWorkloadIdentityManagerReconciler) SetupWithManager(mgr ctrl.Manager) error {
